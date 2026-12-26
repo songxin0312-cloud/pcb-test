@@ -1,116 +1,114 @@
+"""校验数据集的图片/标签配对与 YOLO 标注合法性。"""
+
+from __future__ import annotations
+
+import argparse
+import sys
 from pathlib import Path
 
-dataset = Path("pcb-defect-dataset")
+from common import add_dataset_arg, list_images, load_class_names, resolve_dataset, split_paths
 
-splits = ["train", "val", "test"]
+SPLITS = ("train", "val", "test")
 
-image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
-for split in splits:
+def check_split(dataset: Path, split: str, class_names: dict[int, str]) -> dict:
+    images_dir, labels_dir = split_paths(dataset, split)
+    images = list_images(images_dir)
+    labels = sorted(labels_dir.glob("*.txt")) if labels_dir.is_dir() else []
+
+    image_names = {p.stem for p in images}
+    label_names = {p.stem for p in labels}
+    no_label = image_names - label_names
+    no_image = label_names - image_names
+
+    invalid: list[tuple[str, int, str]] = []
+    class_counts: dict[int, int] = {}
+    max_class_id = max(class_names) if class_names else -1
+
+    for label_file in labels:
+        for line_no, line in enumerate(label_file.read_text(encoding="utf-8").splitlines(), 1):
+            parts = line.strip().split()
+            if not parts:
+                continue
+            if len(parts) != 5:
+                invalid.append((label_file.name, line_no, "Wrong number of values"))
+                continue
+            try:
+                class_id = int(parts[0])
+                x, y, w, h = map(float, parts[1:])
+            except ValueError:
+                invalid.append((label_file.name, line_no, "Non-numeric value"))
+                continue
+
+            if class_id not in class_names or class_id < 0 or class_id > max_class_id:
+                invalid.append((label_file.name, line_no, f"Invalid class ID {class_id}"))
+
+            if not (0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+                invalid.append((label_file.name, line_no, "Coordinates out of [0, 1]"))
+            elif x - w / 2 < 0 or x + w / 2 > 1 or y - h / 2 < 0 or y + h / 2 > 1:
+                invalid.append((label_file.name, line_no, "Box extends beyond image"))
+
+            class_counts[class_id] = class_counts.get(class_id, 0) + 1
 
     print("\n" + "=" * 50)
     print(f"CHECKING: {split.upper()}")
     print("=" * 50)
-
-    image_folder = dataset / split / "images"
-    label_folder = dataset / split / "labels"
-
-    images = [
-        p for p in image_folder.iterdir()
-        if p.suffix.lower() in image_extensions
-    ]
-
-    labels = list(label_folder.glob("*.txt"))
-
     print("Images:", len(images))
     print("Labels:", len(labels))
-
-    image_names = {p.stem for p in images}
-    label_names = {p.stem for p in labels}
-
-    # Find filename mismatches
-    no_label = image_names - label_names
-    no_image = label_names - image_names
-
     print("Images without label:", len(no_label))
     print("Labels without image:", len(no_image))
 
-    # Show example mismatches
-    print("\nFirst 10 images without matching labels:")
-
-    for name in sorted(no_label)[:10]:
-        print("IMAGE :", name)
-
-    print("\nFirst 10 labels without matching images:")
-
-    for name in sorted(no_image)[:10]:
-        print("LABEL :", name)
-
-    # Check YOLO annotations
-    invalid_labels = []
-    class_counts = {}
-
-    for label_file in labels:
-
-        with open(label_file, "r") as f:
-
-            for line_number, line in enumerate(f, start=1):
-
-                parts = line.strip().split()
-
-                if not parts:
-                    continue
-
-                if len(parts) != 5:
-                    invalid_labels.append(
-                        (label_file.name, line_number, "Wrong number of values")
-                    )
-                    continue
-
-                try:
-                    class_id = int(parts[0])
-
-                    x = float(parts[1])
-                    y = float(parts[2])
-                    w = float(parts[3])
-                    h = float(parts[4])
-
-                except ValueError:
-                    invalid_labels.append(
-                        (label_file.name, line_number, "Non-numeric value")
-                    )
-                    continue
-
-                if class_id < 0 or class_id > 5:
-                    invalid_labels.append(
-                        (label_file.name, line_number, "Invalid class ID")
-                    )
-
-                if not (
-                    0 <= x <= 1
-                    and 0 <= y <= 1
-                    and 0 < w <= 1
-                    and 0 < h <= 1
-                ):
-                    invalid_labels.append(
-                        (label_file.name, line_number, "Invalid coordinates")
-                    )
-
-                class_counts[class_id] = class_counts.get(class_id, 0) + 1
+    if no_label:
+        print("First 10 images without matching labels:")
+        for name in sorted(no_label)[:10]:
+            print("  IMAGE :", name)
+    if no_image:
+        print("First 10 labels without matching images:")
+        for name in sorted(no_image)[:10]:
+            print("  LABEL :", name)
 
     print("\nDefects per class:")
-
     for class_id in sorted(class_counts):
-        print(f"Class {class_id}: {class_counts[class_id]}")
+        name = class_names.get(class_id, f"class_{class_id}")
+        print(f"  {class_id} {name:<17}: {class_counts[class_id]}")
 
-    print("\nInvalid annotations:", len(invalid_labels))
+    print("\nInvalid annotations:", len(invalid))
+    for problem in invalid[:10]:
+        print(" ", problem)
 
-    if invalid_labels:
+    return {
+        "images": len(images),
+        "labels": len(labels),
+        "no_label": len(no_label),
+        "no_image": len(no_image),
+        "invalid": len(invalid),
+    }
 
-        print("\nFirst few annotation problems:")
 
-        for problem in invalid_labels[:10]:
-            print(problem)
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Validate YOLO dataset images, labels and annotations")
+    add_dataset_arg(parser)
+    parser.add_argument("--strict", action="store_true", help="Exit with code 1 when problems are found")
+    args = parser.parse_args()
+
+    dataset = resolve_dataset(args.dataset)
+    if not dataset.is_dir():
+        parser.error(f"Dataset directory not found: {dataset}")
+
+    class_names = load_class_names(dataset / "data.yaml")
+    print(f"Dataset : {dataset}")
+    print(f"Classes : {class_names}")
+
+    summaries = [check_split(dataset, split, class_names) for split in SPLITS]
+    print("\nDataset check finished.")
+    total_problems = sum(
+        s["no_label"] + s["no_image"] + s["invalid"] for s in summaries
+    )
+    print("Total problems:", total_problems)
+
+    if args.strict and total_problems:
+        sys.exit(1)
 
 
-print("\nDataset check finished.")
+if __name__ == "__main__":
+    main()

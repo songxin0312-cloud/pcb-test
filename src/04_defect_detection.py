@@ -1,127 +1,85 @@
-import cv2
+"""读取 YOLO 标注并在原图上画出缺陷真值框（教学/核对示例）。"""
+
+from __future__ import annotations
+
+import argparse
 from pathlib import Path
-# PCB defect class names
-class_names = {
-    0: "mouse_bite",
-    1: "spur",
-    2: "missing_hole",
-    3: "short",
-    4: "open_circuit",
-    5: "spurious_copper"
-}
 
-# Dataset folders
-image_folder = Path("pcb-defect-dataset/train/images")
-label_folder = Path("pcb-defect-dataset/train/labels")
+import cv2
 
-# Find training images
-images = list(image_folder.glob("*"))
-
-print("Number of training images:", len(images))
-
-# -------------------------------------------------
-# Find the first image that has a matching YOLO label
-# -------------------------------------------------
-
-image_path = None
-label_path = None
-
-for candidate in images:
-
-    possible_label = label_folder / (candidate.stem + ".txt")
-
-    if possible_label.exists():
-        image_path = candidate
-        label_path = possible_label
-        break
+from common import add_image_args, load_class_names, resolve_dataset, resolve_image_arg
 
 
-# Make sure we found a matching pair
-if image_path is None:
-    print("ERROR: No image-label pair found!")
-    exit()
+def guess_label_path(image_path: Path, dataset: Path) -> Path | None:
+    """根据图片路径推断对应的标签文件。"""
+    parts = image_path.resolve().parts
+    for split in ("train", "val", "test"):
+        if split in parts:
+            base = Path(*parts[: parts.index(split) + 1])
+            candidate = base / "labels" / f"{image_path.stem}.txt"
+            if candidate.is_file():
+                return candidate
+    for split in ("train", "val", "test"):
+        candidate = dataset / split / "labels" / f"{image_path.stem}.txt"
+        if candidate.is_file():
+            return candidate
+    return None
 
 
-print("\nMatching pair found!")
-print("Image:", image_path)
-print("Label:", label_path)
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Visualize YOLO ground-truth boxes on a PCB image")
+    add_image_args(parser, "带 YOLO 标签的图片")
+    args = parser.parse_args()
 
+    image_path = resolve_image_arg(args)
+    if image_path is None:
+        parser.error("Image not found; pass --image or check --dataset")
 
-# -------------------------------------------------
-# Read YOLO label
-# -------------------------------------------------
+    dataset = resolve_dataset(args.dataset)
+    label_path = guess_label_path(image_path, dataset)
+    if label_path is None:
+        parser.error(f"No matching YOLO label for {image_path.name}")
 
-with open(label_path, "r") as file:
-    labels = file.readlines()
-
-print("\nYOLO labels:")
-
-for label in labels:
-    print(label.strip())
-
-
-# -------------------------------------------------
-# Read PCB image
-# -------------------------------------------------
-
-img = cv2.imread(str(image_path))
-
-if img is None:
-    print("ERROR: Image could not be loaded")
-
-else:
-    print("\nImage loaded successfully!")
-    print("Image size:", img.shape)
-        # Get image dimensions
-    height, width, _ = img.shape
-
-    # Read every defect label
+    class_names = load_class_names(dataset / "data.yaml")
+    labels = label_path.read_text(encoding="utf-8").splitlines()
+    print("Image:", image_path)
+    print("Label:", label_path)
+    print("YOLO labels:")
     for label in labels:
+        print(" ", label.strip())
 
+    img = cv2.imread(str(image_path))
+    if img is None:
+        parser.error(f"Image could not be loaded: {image_path}")
+
+    height, width = img.shape[:2]
+    for label in labels:
         parts = label.strip().split()
+        if len(parts) != 5:
+            continue
+        class_id = int(float(parts[0]))
+        x_center, y_center, box_w, box_h = map(float, parts[1:])
+        x1 = int((x_center - box_w / 2) * width)
+        y1 = int((y_center - box_h / 2) * height)
+        x2 = int((x_center + box_w / 2) * width)
+        y2 = int((y_center + box_h / 2) * height)
 
-        class_id = int(parts[0])
-
-        x_center = float(parts[1])
-        y_center = float(parts[2])
-        box_width = float(parts[3])
-        box_height = float(parts[4])
-
-        # Convert YOLO normalized values into pixels
-        x_center = int(x_center * width)
-        y_center = int(y_center * height)
-
-        box_width = int(box_width * width)
-        box_height = int(box_height * height)
-
-        # Calculate rectangle corners
-        x1 = int(x_center - box_width / 2)
-        y1 = int(y_center - box_height / 2)
-
-        x2 = int(x_center + box_width / 2)
-        y2 = int(y_center + box_height / 2)
-
-        # Draw bounding box
-        cv2.rectangle(
-            img,
-            (x1, y1),
-            (x2, y2),
-            (0, 0, 255),
-            2
-        )
-
-        # Write class ID
+        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 0, 255), 2)
         cv2.putText(
             img,
-           class_names[class_id],
-            (x1, y1 - 10),
+            class_names.get(class_id, f"class_{class_id}"),
+            (x1, max(15, y1 - 10)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.5,
             (0, 0, 255),
-            2
+            2,
         )
 
-    cv2.imshow("PCB Training Image", img)
+    if not args.no_show:
+        cv2.imshow("PCB Training Image", img)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
 
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+
+if __name__ == "__main__":
+    main()

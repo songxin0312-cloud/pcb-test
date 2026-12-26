@@ -1,56 +1,41 @@
-from pathlib import Path
+"""读取 PCB 图片并打印尺寸信息（OpenCV 入门示例）。"""
+
+from __future__ import annotations
+
+import argparse
 
 import cv2
 
-
-# --------------------------------------------------
-# PROJECT PATHS
-# --------------------------------------------------
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-IMAGE_PATH = (
-    PROJECT_ROOT
-    / "pcb-defect-dataset"
-    / "train"
-    / "images"
-    / "l_light_01_missing_hole_01_1_600.jpg"
-)
+from common import add_image_args, resolve_image_arg
 
 
-# --------------------------------------------------
-# MAIN PROGRAM
-# --------------------------------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Load a PCB image and inspect its dimensions")
+    add_image_args(parser, "要查看的 PCB 图片")
+    args = parser.parse_args()
 
-def main():
+    image_path = resolve_image_arg(args)
+    if image_path is None:
+        parser.error("Image not found; pass --image or check --dataset")
 
-    print("Loading image...")
-
-    image = cv2.imread(str(IMAGE_PATH))
-
+    print("Loading image:", image_path)
+    image = cv2.imread(str(image_path))
     if image is None:
-        print("ERROR: Image could not be loaded.")
-        return
+        parser.error(f"Image could not be loaded: {image_path}")
 
     height, width, channels = image.shape
-
     print("\nImage Loaded Successfully!")
     print("----------------------------")
-    print(f"Height   : {height}")
-    print(f"Width    : {width}")
-    print(f"Channels : {channels}")
+    print(f"Height       : {height}")
+    print(f"Width        : {width}")
+    print(f"Channels     : {channels}")
     print(f"Total Pixels : {height * width}")
 
-    cv2.imshow("AI PCB Inspection System", image)
+    if not args.no_show:
+        cv2.imshow("AI PCB Inspection System", image)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
 
-    cv2.waitKey(0)
-
-    cv2.destroyAllWindows()
-
-
-# --------------------------------------------------
-# PROGRAM ENTRY
-# --------------------------------------------------
 
 if __name__ == "__main__":
     main()

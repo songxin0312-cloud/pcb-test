@@ -1,65 +1,45 @@
-from pathlib import Path
+"""灰度化、高斯模糊与 Canny 边缘检测（OpenCV 基础示例）。"""
+
+from __future__ import annotations
+
+import argparse
 
 import cv2
 
-
-# -----------------------------
-# PROJECT PATHS
-# -----------------------------
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-IMAGE_PATH = (
-    PROJECT_ROOT
-    / "pcb-defect-dataset"
-    / "train"
-    / "images"
-    / "l_light_01_missing_hole_01_1_600.jpg"
-)
-
-OUTPUT_FOLDER = PROJECT_ROOT / "images"
-
-OUTPUT_FOLDER.mkdir(exist_ok=True)
+from common import PROJECT_ROOT, add_image_args, resolve_image_arg
 
 
-# -----------------------------
-# MAIN PROGRAM
-# -----------------------------
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Grayscale, Gaussian blur and Canny edge detection")
+    add_image_args(parser, "要处理的 PCB 图片")
+    args = parser.parse_args()
 
-def main():
+    image_path = resolve_image_arg(args)
+    if image_path is None:
+        parser.error("Image not found; pass --image or check --dataset")
 
-    print("Loading image...")
-
-    image = cv2.imread(str(IMAGE_PATH))
-
+    image = cv2.imread(str(image_path))
     if image is None:
-        print("Image not found.")
-        return
+        parser.error(f"Image could not be loaded: {image_path}")
 
-    # Convert to grayscale
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
-    # Gaussian Blur
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
-
-    # Edge Detection
     edges = cv2.Canny(blur, 50, 150)
 
-    # Save processed images
-    cv2.imwrite(str(OUTPUT_FOLDER / "gray.jpg"), gray)
-    cv2.imwrite(str(OUTPUT_FOLDER / "blur.jpg"), blur)
-    cv2.imwrite(str(OUTPUT_FOLDER / "edges.jpg"), edges)
+    output_folder = PROJECT_ROOT / "images"
+    output_folder.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(output_folder / "gray.jpg"), gray)
+    cv2.imwrite(str(output_folder / "blur.jpg"), blur)
+    cv2.imwrite(str(output_folder / "edges.jpg"), edges)
+    print("Images saved to:", output_folder)
 
-    # Show all windows
-    cv2.imshow("Original", image)
-    cv2.imshow("Gray", gray)
-    cv2.imshow("Blur", blur)
-    cv2.imshow("Edges", edges)
-
-    print("Images saved successfully.")
-
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+    if not args.no_show:
+        cv2.imshow("Original", image)
+        cv2.imshow("Gray", gray)
+        cv2.imshow("Blur", blur)
+        cv2.imshow("Edges", edges)
+        cv2.waitKey(0)
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

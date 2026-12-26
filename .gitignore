@@ -1,15 +1,27 @@
-# Training outputs and model weights (large, reproducible)
-runs/
-*.pt
-*.onnx
-
-# Dataset (too large for git)
-pcb-defect-dataset/
-*.cache
+# PyCharm
+.idea/
 
 # Python
 __pycache__/
 *.pyc
+
+# 虚拟环境
 .venv/
 venv/
-.ipynb_checkpoints/
+
+# 数据集
+datasets/
+
+# 训练结果
+runs/
+
+# 模型权重
+*.pt
+*.pth
+*.onnx
+
+# 环境变量
+.env
+
+# 继续训练
+.cmd
