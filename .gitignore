@@ -12,9 +12,6 @@ venv/
 # 数据集
 datasets/
 
-# 训练结果
-runs/
-
 # 模型权重
 *.pt
 *.pth
